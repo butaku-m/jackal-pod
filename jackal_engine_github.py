@@ -155,7 +155,7 @@ def run_jackal_engine(target_url):
   used_model = ''
 
   # ==========================================
-  # 🟢 STEP 1: オッズ完全非含有データでの能力・確率算出
+  # 🟢 STEP 1: オッズ完全非含有データでの能力・確率算出 (爆速フォールバック版)
   # ==========================================
   blind_df = processed_df.drop(
       columns=[col for col in processed_df.columns if 'オッズ' in col or '人気' in col or '単勝' in col],
@@ -169,39 +169,30 @@ def run_jackal_engine(target_url):
   )
 
   for model_name in models_to_try:
-    success = False
-    for attempt in range(2):
-      try:
-        print(f'🔄 [Step 1] モデル [{model_name}] で能力・確率を算出中 (試行 {attempt + 1}/2)...')
-        response1 = client.models.generate_content(
-            model=model_name,
-            contents=(
-                jackal_prompt_instruction
-                + '\n\n[STEP 1: PREDICTION PHASE (ODDS BLIND)]\n'
-                + step1_target
-            ),
-        )
-        step1_result = response1.text
-        used_model = model_name
-        success = True
-        break
-      except Exception as e:
-        print(f'⚠️ [Step 1] モデル [{model_name}] エラー: {e}')
-        # 429、接続切断、キャンセル、タイムアウト系のエラーなら即座に次のモデルへフォールバック
-        err_str = str(e)
-        if any(kw in err_str for kw in ['429', 'disconnected', 'Canceled', 'timeout', 'UNAVAILABLE']):
-          print(f'🚨 異常検知 ({model_name}): 即座に次のモデルへフォールバックします...')
-          break
-        else:
-          time.sleep(3)
-    if success:
+    try:
+      print(f'🔄 [Step 1] モデル [{model_name}] で能力・確率を算出中...')
+      response1 = client.models.generate_content(
+          model=model_name,
+          contents=(
+              jackal_prompt_instruction
+              + '\n\n[STEP 1: PREDICTION PHASE (ODDS BLIND)]\n'
+              + step1_target
+          ),
+      )
+      step1_result = response1.text
+      used_model = model_name
+      print(f'✅ [Step 1] モデル [{model_name}] による算出成功！')
       break
+    except Exception as e:
+      print(f'⚠️ [Step 1] モデル [{model_name}] エラー: {e}')
+      print(f'🚨 待たずに次のモデルへフォールバックします...')
+      continue
 
   if step1_result is None:
     raise Exception('Step 1（能力・確率算出）の全モデル生成に失敗しました。')
 
   # ==========================================
-  # 🟢 STEP 2: 確定した確率とリアルタイムオッズの突合・買い目構築
+  # 🟢 STEP 2: 確定した確率とリアルタイムオッズの突合・買い目構築 (爆速フォールバック版)
   # ==========================================
   full_table_text = processed_df.to_markdown(index=False)
   step2_target = (
@@ -215,30 +206,22 @@ def run_jackal_engine(target_url):
 
   api_response = None
   for model_name in models_to_try:
-    success = False
-    for attempt in range(2):
-      try:
-        print(f'🔄 [Step 2] モデル [{model_name}] でオッズ照合・買い目構築中 (試行 {attempt + 1}/2)...')
-        api_response = client.models.generate_content(
-            model=model_name,
-            contents=(
-                jackal_prompt_instruction
-                + '\n\n[STEP 2: MARKET LAYER & BETTING EXECUTION]\n'
-                + step2_target
-            ),
-        )
-        success = True
-        break
-      except Exception as e:
-        print(f'⚠️ [Step 2] モデル [{model_name}] エラー: {e}')
-        err_str = str(e)
-        if any(kw in err_str for kw in ['429', 'disconnected', 'Canceled', 'timeout', 'UNAVAILABLE']):
-          print(f'🚨 異常検知 ({model_name}): 即座に次のモデルへフォールバックします...')
-          break
-        else:
-          time.sleep(3)
-    if success:
+    try:
+      print(f'🔄 [Step 2] モデル [{model_name}] でオッズ照合・買い目構築中...')
+      api_response = client.models.generate_content(
+          model=model_name,
+          contents=(
+              jackal_prompt_instruction
+              + '\n\n[STEP 2: MARKET LAYER & BETTING EXECUTION]\n'
+              + step2_target
+          ),
+      )
+      print(f'✅ [Step 2] モデル [{model_name}] による構築成功！')
       break
+    except Exception as e:
+      print(f'⚠️ [Step 2] モデル [{model_name}] エラー: {e}')
+      print(f'🚨 待たずに次のモデルへフォールバックします...')
+      continue
 
   if api_response is None:
     raise Exception('Step 2（買い目構築）の全モデル生成に失敗しました。')
